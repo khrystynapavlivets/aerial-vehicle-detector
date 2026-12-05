@@ -1,10 +1,21 @@
+# Python
 __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
 venv/
-data/raw_videos/
-data/frames/
+
+# Data (raw videos, frames, labels) and generated artifacts
+data/
+outputs/
 runs/
+
+# Model weights
 *.pt
 *.onnx
+
+# Tooling caches and IDE files
+.ruff_cache/
+.pytest_cache/
+.DS_Store
+.idea/

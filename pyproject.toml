@@ -1,0 +1,25 @@
+[project]
+name = "aerial-vehicle-detector"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Khrystyna Pavlivets", email = "khristina.pavlivets@gmail.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "opencv-python>=5.1.0.95",
+    "ultralytics>=8.4.225",
+]
+
+[project.scripts]
+aerial-vehicle-detector = "aerial_vehicle_detector:main"
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17.6",
+]
