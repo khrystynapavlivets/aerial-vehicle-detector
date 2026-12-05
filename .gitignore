@@ -5,8 +5,11 @@ __pycache__/
 .venv/
 venv/
 
-# Data (raw videos, frames, labels) and generated artifacts
-data/
+# Data: ignore raw videos, extracted frames and artifacts, but track the label sets
+data/*
+!data/labels/
+!data/labels_auto/
+!data/labels_v1/
 outputs/
 runs/
 
