@@ -24,7 +24,7 @@
 - Backups: `data/labels_auto/` (raw teacher), `data/labels_v1/` (snapshot before corrections).
 
 ## 4. Manual label audit (done for eval)
-- Tooling: `src/edit_labels.py` (scales window→image coords for 4K zoomed display; LMB add, RMB remove last, `s` save, `n/d` next, `p/a` prev, `q` quit). `src/edit_labels_v2.py` kept as an older variant without coordinate scaling (will likely be removed). `src/preview_labels.py` draws boxes and saves previews to `outputs/preview/`.
+- Tooling: `src/edit_labels.py` (scales window→image coords for 4K zoomed display; LMB add, RMB remove last, `s` save, `n/d` next, `p/a` prev, `q` quit). `src/preview_labels.py` draws boxes and saves previews to `outputs/preview/`.
 - **Eval audit:** empty frames `194 → 149` (labeled `51 → 96`), ~45 frames corrected, ~60 boxes added/adjusted, ~5–10 FPs removed.
 - **Train labels:** only spot-checked on high-box-count and empty frames; no full sweep yet.
 
@@ -62,9 +62,9 @@ Status: stopped before building the <500k detector and `src/train.py`.
 - Weights `.pt` (small, given <500k params).
 
 ### 6.5 Housekeeping
-- Decide on `edit_labels_v2.py` (remove, since `edit_labels.py` has correct coordinate scaling).
+- [x] Removed `edit_labels_v2.py` (superseded by `edit_labels.py`, which has correct coordinate scaling).
+- [x] Removed dead template `main.py`, empty `requirements.txt`, the unused `src/aerial_vehicle_detector/` package and its `aerial_vehicle_detector:main` entry point in `pyproject.toml`.
 - Wrap `preview_labels.py` in `if __name__ == "__main__"`.
-- Remove dead template `main.py` and duplicate `requirements.txt` (or keep `requirements.txt` only as a fallback).
 - Full manual audit of `train` labels to reduce noise.
 
 ## 7. Rule compliance checklist
