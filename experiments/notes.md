@@ -24,7 +24,8 @@
 - Backups: `data/labels_auto/` (raw teacher), `data/labels_v1/` (snapshot before corrections).
 
 ## 4. Manual label audit (done for eval)
-- Tooling: `src/edit_labels.py` (scales window→image coords for 4K zoomed display; LMB add, RMB remove last, `s` save, `n/d` next, `p/a` prev, `q` quit). `src/preview_labels.py` draws boxes and saves previews to `outputs/preview/`.
+- Tooling: `src/edit_labels.py` (scales window→image coords for 4K zoomed display; split is a positional arg and `--empty` an optional flag, so order no longer matters; LMB draws a new box or drags an existing one to move it, RMB removes the selected box — or the last one if nothing is selected — `s` save, `n/d` next, `p/a` prev, `q` quit). `src/preview_labels.py` draws boxes and saves previews to `outputs/preview/`.
+- Auto-labeling writes to `data/labels_auto/`; the reviewed dataset in `data/labels/` is never overwritten by a re-run of `src/auto_label.py`.
 - **Eval audit:** empty frames `194 → 149` (labeled `51 → 96`), ~45 frames corrected, ~60 boxes added/adjusted, ~5–10 FPs removed.
 - **Train labels:** only spot-checked on high-box-count and empty frames; no full sweep yet.
 

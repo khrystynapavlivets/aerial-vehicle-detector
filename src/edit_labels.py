@@ -1,9 +1,23 @@
+import argparse
+from dataclasses import dataclass
 from pathlib import Path
-import sys
 import cv2
 
 FRAMES_ROOT = Path("data/frames")
 LABELS_ROOT = Path("data/labels")
+
+
+@dataclass
+class UiState:
+    """Transient mouse/drawing state for the frame currently on screen."""
+
+    drawing: bool = False
+    moving: bool = False
+    selected: int = -1
+    start: tuple[float, float] = (0.0, 0.0)
+    curr: tuple[float, float] = (0.0, 0.0)
+    grab: tuple[float, float] = (0.0, 0.0)
+    move_orig: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
 
 
 def load_boxes(txt_path: Path, w: int, h: int) -> list[list[float]]:
@@ -54,11 +68,46 @@ def win_to_img_coords(
     return ix, iy
 
 
-def main() -> None:
-    split = (
-        sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else "eval"
+def find_box_at(px: float, py: float, boxes: list[list[float]]) -> int:
+    """Return the index of the topmost box containing (px, py), or -1."""
+    for i in range(len(boxes) - 1, -1, -1):
+        _, x1, y1, x2, y2 = boxes[i]
+        if min(x1, x2) <= px <= max(x1, x2) and min(y1, y2) <= py <= max(y1, y2):
+            return i
+    return -1
+
+
+def clamp_box(box: list[float], w: int, h: int) -> list[float]:
+    cls_id, x1, y1, x2, y2 = box
+    x1 = max(0.0, min(float(w), x1))
+    y1 = max(0.0, min(float(h), y1))
+    x2 = max(0.0, min(float(w), x2))
+    y2 = max(0.0, min(float(h), y2))
+    return [cls_id, x1, y1, x2, y2]
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Interactive editor for YOLO label files."
     )
-    only_empty = "--empty" in sys.argv
+    parser.add_argument(
+        "split",
+        nargs="?",
+        default="eval",
+        help="Frame split to review (default: eval).",
+    )
+    parser.add_argument(
+        "--empty",
+        action="store_true",
+        help="Review only frames without any labelled boxes.",
+    )
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    split = args.split
+    only_empty = args.empty
 
     img_dir = FRAMES_ROOT / split
     lbl_dir = LABELS_ROOT / split
@@ -80,9 +129,7 @@ def main() -> None:
         return
 
     idx = 0
-    drawing = False
-    start_pt_img = (0.0, 0.0)
-    curr_pt_img = (0.0, 0.0)
+    state = UiState()
 
     while 0 <= idx < len(images):
         img_path = images[idx]
@@ -95,56 +142,95 @@ def main() -> None:
         h, w = orig.shape[:2]
         boxes = load_boxes(lbl_path, w, h)
         modified = False
-        drawing = False
+        state.drawing = False
+        state.moving = False
+        state.selected = -1
 
         win_name = f"Edit [{split}] ({idx + 1}/{len(images)}): {img_path.name}"
         cv2.namedWindow(win_name, cv2.WINDOW_NORMAL)
         cv2.resizeWindow(win_name, 1280, 720)
 
         def on_mouse(event: int, x: int, y: int, flags: int, param: object) -> None:
-            nonlocal drawing, start_pt_img, curr_pt_img, boxes, modified
+            nonlocal boxes, modified
             ix, iy = win_to_img_coords(x, y, win_name, w, h)
 
             if event == cv2.EVENT_LBUTTONDOWN:
-                drawing = True
-                start_pt_img = (ix, iy)
-                curr_pt_img = (ix, iy)
-            elif event == cv2.EVENT_MOUSEMOVE and drawing:
-                curr_pt_img = (ix, iy)
-            elif event == cv2.EVENT_LBUTTONUP and drawing:
-                drawing = False
-                curr_pt_img = (ix, iy)
-                x1 = min(start_pt_img[0], curr_pt_img[0])
-                y1 = min(start_pt_img[1], curr_pt_img[1])
-                x2 = max(start_pt_img[0], curr_pt_img[0])
-                y2 = max(start_pt_img[1], curr_pt_img[1])
-                if (x2 - x1) > 4.0 and (y2 - y1) > 4.0:
-                    boxes.append([0, x1, y1, x2, y2])
+                hit = find_box_at(ix, iy, boxes)
+                if hit >= 0:
+                    # Grab an existing box to move it.
+                    state.selected = hit
+                    state.moving = True
+                    state.grab = (ix, iy)
+                    _, x1, y1, x2, y2 = boxes[hit]
+                    state.move_orig = (x1, y1, x2, y2)
+                else:
+                    # Start drawing a new box on empty space.
+                    state.selected = -1
+                    state.drawing = True
+                    state.start = (ix, iy)
+                    state.curr = (ix, iy)
+            elif event == cv2.EVENT_MOUSEMOVE:
+                if state.drawing:
+                    state.curr = (ix, iy)
+                elif state.moving and state.selected >= 0:
+                    dx = ix - state.grab[0]
+                    dy = iy - state.grab[1]
+                    x1, y1, x2, y2 = state.move_orig
+                    boxes[state.selected] = [
+                        boxes[state.selected][0],
+                        x1 + dx,
+                        y1 + dy,
+                        x2 + dx,
+                        y2 + dy,
+                    ]
                     modified = True
-            elif event == cv2.EVENT_RBUTTONDOWN and boxes:
-                boxes.pop()
-                modified = True
+            elif event == cv2.EVENT_LBUTTONUP:
+                if state.drawing:
+                    state.drawing = False
+                    state.curr = (ix, iy)
+                    x1 = min(state.start[0], state.curr[0])
+                    y1 = min(state.start[1], state.curr[1])
+                    x2 = max(state.start[0], state.curr[0])
+                    y2 = max(state.start[1], state.curr[1])
+                    if (x2 - x1) > 4.0 and (y2 - y1) > 4.0:
+                        boxes.append([0, x1, y1, x2, y2])
+                        state.selected = len(boxes) - 1
+                        modified = True
+                elif state.moving and state.selected >= 0:
+                    state.moving = False
+                    boxes[state.selected] = clamp_box(boxes[state.selected], w, h)
+                    modified = True
+            elif event == cv2.EVENT_RBUTTONDOWN:
+                if state.selected >= 0:
+                    boxes.pop(state.selected)
+                    state.selected = -1
+                    modified = True
+                elif boxes:
+                    boxes.pop()
+                    modified = True
 
         cv2.setMouseCallback(win_name, on_mouse)
 
         while True:
             vis = orig.copy()
-            for _, x1, y1, x2, y2 in boxes:
+            for i, (_, x1, y1, x2, y2) in enumerate(boxes):
+                color = (0, 165, 255) if i == state.selected else (0, 255, 0)
+                thickness = 4 if i == state.selected else 3
                 cv2.rectangle(
-                    vis, (int(x1), int(y1)), (int(x2), int(y2)), (0, 255, 0), 3
+                    vis, (int(x1), int(y1)), (int(x2), int(y2)), color, thickness
                 )
-            if drawing:
+            if state.drawing:
                 cv2.rectangle(
                     vis,
-                    (int(start_pt_img[0]), int(start_pt_img[1])),
-                    (int(curr_pt_img[0]), int(curr_pt_img[1])),
+                    (int(state.start[0]), int(state.start[1])),
+                    (int(state.curr[0]), int(state.curr[1])),
                     (0, 255, 255),
                     3,
                 )
 
             cv2.putText(
                 vis,
-                f"Boxes: {len(boxes)} | LMB: +box | RMB: -last | d/n: next | a/p: prev | s: save | q: quit",
+                f"Boxes: {len(boxes)} | LMB: +box / drag box | RMB: -box | d/n: next | a/p: prev | s: save | q: quit",
                 (24, 48),
                 cv2.FONT_HERSHEY_SIMPLEX,
                 1.0,
