@@ -33,23 +33,23 @@
 - **Good:** main cars/vans detected accurately; some two-wheelers captured.
 - **Issues:** false positives on road infrastructure (red-and-white barriers, guardrails); part of dense motorcycle clusters near intersections missed; tiny distant vehicles (<20 px) often missed.
 
-## 6. Plan — remaining work (NOT YET STARTED)
-Status: stopped before building the <500k detector and `src/train.py`.
+## 6. Plan — remaining work
+Status: detector built and `src/train.py` works end-to-end; training itself not run yet.
 
-### 6.1 Detector architecture (`src/model.py`) — <500k params (Rule 5)
-- Start from a YOLO11n-style config and reduce:
-  - `depth_multiple`: `0.50 → ~0.33`
-  - `width_multiple`: `0.25 → ~0.10`
-  - `max_channels`: lower the cap
-  - Optionally drop the smallest/head detection layers if still over budget.
-- Verify with `sum(p.numel() for p in model.parameters()) < 500_000` before training.
-- Record the exact final count and all changed multipliers in the README.
+### 6.1 Detector architecture (`src/aerial_vehicle_detector/model.py`) — <500k params (Rule 5) — DONE
+- Custom fully-convolutional CNN (not a YOLO variant): depthwise-separable backbone (`DSConv`), single stride-8 scale, `1×1` head → `[obj_logit, cx, cy, w, h]`, one class.
+- Output grid is derived from the input (`img_size // 8`); the earlier fixed `grid_size=16` + bilinear downsample was removed because it discarded the model's own `64×64` feature map.
+- `base_ch=64` → **207,685 params** (`count_parameters`). Ceiling option: `base_ch=96` → `455,909` (still < 500k).
+- Shared helpers now live in the package so both `src/train.py` and eval scripts import them: `build_model`, `count_parameters`, `decode_predictions`, `load_checkpoint`, `OUTPUT_STRIDE`. No more `PYTHONPATH=src` hack.
 
-### 6.2 Training pipeline (`src/train.py` + `configs/train.yaml`)
-- Hold out a train-only validation split (e.g., clip `8968356` or a stratified subset) for checkpoint selection and early stopping — **never touch `eval`** (Rule 1).
-- Losses: box (CIoU), classification, DFL. Optimizer: AdamW. LR: cosine.
-- Augmentations: H/V flips, mild color jitter, mosaic (only if it does not drop small vehicles below a safe size).
-- Select `conf_thres`, `iou_thres`, epoch count, and best checkpoint on the train-val split.
+### 6.2 Training pipeline (`src/train.py`) — PARTIAL
+- Implemented: train-only dataset (`data/frames/train` + `data/labels/train`), random `--val-split 0.15`, BCE (objectness) + smooth-L1 (box), AdamW (constant LR), best-checkpoint save on `val_loss`. `eval` is never touched (Rule 1).
+- Still to do:
+  - Split the validation set **by clip** instead of randomly (currently near-duplicate frames can leak between train and val and make `val_loss` optimistic).
+  - Losses: README was rewritten to describe the implemented recipe (BCE + smooth-L1); upgrading to CIoU/DFL is optional.
+  - Add augmentations (H/V flips, mild color jitter) and a cosine LR schedule.
+  - Note: a fixed `grid_size` means two objects whose centers fall in one cell collide and one label is dropped silently; at `64×64` this is rare but worth counting.
+  - Frame resize is a plain square `cv2.resize` (no letterbox), so the 16:9 frame is stretched; consider preserving aspect ratio.
 
 ### 6.3 Evaluation (`src/evaluate.py` + `configs/eval_metrics.yaml`)
 - Inference on all 245 `eval` frames.
@@ -64,7 +64,7 @@ Status: stopped before building the <500k detector and `src/train.py`.
 
 ### 6.5 Housekeeping
 - [x] Removed `edit_labels_v2.py` (superseded by `edit_labels.py`, which has correct coordinate scaling).
-- [x] Removed dead template `main.py`, empty `requirements.txt`, the unused `src/aerial_vehicle_detector/` package and its `aerial_vehicle_detector:main` entry point in `pyproject.toml`.
+- [x] Removed dead template `main.py`, empty `requirements.txt` and the unused `aerial_vehicle_detector:main` entry point in `pyproject.toml`. The `src/aerial_vehicle_detector/` package is now used again — it holds the shared model and decoding helpers.
 - Wrap `preview_labels.py` in `if __name__ == "__main__"`.
 - Full manual audit of `train` labels to reduce noise.
 
@@ -73,5 +73,5 @@ Status: stopped before building the <500k detector and `src/train.py`.
 - [x] Rule 2 — labels come from `yolo11l`, then manually corrected; counts reported.
 - [x] Rule 3 — no aerial datasets used; only COCO-pretrained teacher.
 - [x] Rule 4 — both distance bands have data (added `5200370` to eval).
-- [ ] Rule 5 — detector <500k params (pending).
+- [x] Rule 5 — detector built at **207,685 params** (`base_ch=64`), verified with `count_parameters`; < 500k.
 - [x] Rule 6 — README ≤4 pages with the required sections.

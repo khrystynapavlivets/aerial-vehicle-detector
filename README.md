@@ -26,18 +26,15 @@
 - **Rule 3 compliance:** no ready-made aerial datasets (VisDrone, AU-AIR, UAVDT) were used. Only COCO-pretrained `yolo11l` was used as a labeling teacher.
 
 ## Training
-> Status: planned — the detector and `src/train.py` are the next step. No training has been run yet, so no checkpoint or final metrics exist.
+> Status: the detector (`src/aerial_vehicle_detector/model.py`) and `src/train.py` are implemented. Training has not been run yet, so no checkpoint or final metrics exist.
 
-- **Target (Rule 5):** a detector with **< 500,000 parameters**.
-- **Planned approach:** start from a YOLO11n-style single-stage architecture (~2.6M params) and cut it down:
-  - Reduce the width multiplier (channels) and depth multiplier (number of repeated blocks) in backbone, neck and head.
-  - Reduce `max_channels` and the number of detection head layers if needed.
-  - Verify the parameter count with a one-line summary before training (`sum(p.numel() for p in model.parameters())`).
-  - Report the exact final count and which multipliers/layers were changed.
+- **Detector (Rule 5):** a custom, fully-convolutional CNN — not a YOLO variant. A depthwise-separable backbone over a single stride-8 feature scale, then a `1×1` head predicting `[obj_logit, cx, cy, w, h]` per cell for the single class `vehicle`.
+  - The output grid follows the input (`img_size / 8`, e.g. `64×64` for `512`), so the network keeps its native feature resolution instead of resampling it.
+  - Parameter budget: `base_ch=64` → **207,685 parameters** (verified with `count_parameters`), under `500,000`. `base_ch=96` → `455,909` is the largest variant that still fits.
+- **Losses / optimizer (as implemented):** BCE on objectness plus smooth-L1 on box coordinates at positive cells; AdamW with a constant LR. This is a simplified recipe — no CIoU/DFL, no mosaic, no LR schedule, and no augmentations yet (see *What next*).
 - **Rule 1 compliance (decisions on train data only):**
-  - Hold out a small validation slice from `train` (e.g., one of the four train clips, or a stratified subset) for checkpoint selection and early stopping.
-  - Confidence threshold, IoU threshold for NMS, and total training epochs are chosen on this train-validation split, never on `eval`.
-- **Training setup** (to be implemented in `src/train.py` + `configs/train.yaml`): standard YOLO losses (box, classification, distribution focal), AdamW, cosine LR, augmentations safe for tiny aerial objects (horizontal/vertical flips, mild color jitter; no heavy crops that drop small vehicles).
+  - Uses `data/frames/train` + `data/labels/train` only; a random `--val-split 0.15` of the train frames is held out for checkpoint selection. `eval` is never used.
+  - Known weakness: the split is random over frames, so near-duplicate frames from one clip can land in both sets and make `val_loss` optimistic. Splitting by clip is a planned fix.
 
 ## Eval setup
 - **Metrics** (computed separately for `0–200 m` and `200–400 m`):
@@ -57,8 +54,8 @@
 > Not yet available — training has not been run. This section will be filled with the metrics table and an honest error analysis once the detector is trained and evaluated.
 
 ## What next
-- Build the <500k detector (`src/model.py`) and training loop (`src/train.py`); report the final parameter count.
-- Run training with model selection on a train-only validation split.
+- Run training (`uv run python src/train.py`) and record the metrics; the detector is already built and reports **207,685** parameters.
+- Add augmentations (H/V flips, mild color jitter) and a cosine LR schedule, and split the validation set by clip instead of randomly.
 - Implement `src/evaluate.py` and produce the metrics table, sample prediction frames, and the demo video.
 - Full manual audit of the `train` split (currently only spot-checked) to reduce label noise.
 - **Intentionally not done / out of scope:** multi-class detection (single `vehicle` class per the task), tracking across frames, synthetic data, fine-tuning the teacher model, exact metric calibration for distance (banding only).
