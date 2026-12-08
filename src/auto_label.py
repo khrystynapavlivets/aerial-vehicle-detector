@@ -5,8 +5,6 @@ from ultralytics import YOLO
 
 
 FRAMES_ROOT = Path("data/frames")
-# Raw teacher output goes to a separate directory so it never overwrites the
-# reviewed/corrected dataset in `data/labels`.
 LABELS_ROOT = Path("data/labels_auto")
 
 

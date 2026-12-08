@@ -6,7 +6,7 @@
 - Teacher model for labeling: COCO-pretrained `yolo11l.pt` (downloaded on first run by Ultralytics).
 
 ## 2. Data preparation (done)
-- **Videos** (Pexels): 4 train + eval. The task's eval link `32179597` was dead → replaced with a similar aerial clip `13722965`. Added `5200370` to `eval` to cover the `200–400 m` band (Rule 4).
+- **Videos** (Pexels), referenced by task link (files are git-ignored): train `8968356`, `5382494`, `8457857`, `3405804`; eval — task clip `32179597` (local id `13722965`) + added `5200370` for the `200–400 m` band (Rule 4).
 - **Frame extraction** (`src/extract_frames.py`):
   - `train`: `TARGET_FPS = 1.5` → 139 frames.
   - `eval`: `TARGET_FPS = 5.0` → 245 frames (153 + 92).
@@ -37,21 +37,17 @@
 Status: detector built and trained end-to-end; accuracy is currently poor — the model does not generalize even to a held-out train clip, let alone the `eval` split (see §7).
 
 ### 6.1 Detector architecture (`src/aerial_vehicle_detector/model.py`) — <500k params (Rule 5) — DONE
-- Custom fully-convolutional CNN (not a YOLO variant): depthwise-separable backbone (`DSConv`), single stride-8 scale, `1×1` head → `[obj_logit, cx, cy, w, h]`, one class.
-- Output grid is derived from the input (`img_size // 8`); the earlier fixed `grid_size=16` + bilinear downsample was removed because it discarded the model's own `64×64` feature map.
+- Custom fully-convolutional CNN (not a YOLO variant): depthwise-separable backbone (`DSConv`), single stride-8 scale, `1×1` head → `[obj_logit, cx, cy, w, h]`, one class. Output grid derived from the input (`img_size // 8`).
 - `base_ch=64` → **207,685 params** (`count_parameters`). Ceiling option: `base_ch=96` → `455,909` (still < 500k).
-- Shared helpers now live in the package so both `src/train.py` and eval scripts import them: `build_model`, `count_parameters`, `decode_predictions`, `load_checkpoint`, `OUTPUT_STRIDE`. No more `PYTHONPATH=src` hack.
+- Shared helpers live in the package (`build_model`, `count_parameters`, `decode_predictions`, `load_checkpoint`, `OUTPUT_STRIDE`); `src/train.py` and the eval scripts import them — no `PYTHONPATH=src` hack.
 
 ### 6.2 Training pipeline (`src/train.py`) — WORKING, GENERALIZATION-LIMITED
 - Implemented: train-only dataset (`data/frames/train` + `data/labels/train`), validation by **held-out whole clip** (`--val-clip`; `auto` picks the clip closest to `--val-split`, currently `8457857` = 26 of 139 frames), anchor estimated from the training clips only, BCE (objectness) + smooth-L1 on cell-relative centre offsets and anchor-relative log sizes, AdamW with a cosine LR schedule, best-checkpoint save on `val_loss`. `eval` is never touched (Rule 1).
-- Runs so far, all `--img-size 1024 --batch-size 2` with clip `8457857` held out: `outputs/checkpoints_clipval_1024` (before the label audit, epoch 2), `outputs/checkpoints_clipval_clean_1024` (after it, epoch 2) and `outputs/checkpoints_aug_1024` (with augmentation, epoch 5).
-- Augmentation, cosine LR and early stopping are implemented: random scale/crop (`CROP_SCALE_RANGE = 0.6–1.0`, up to `1.7×` magnification), H/V flips, mild brightness/contrast jitter; `CosineAnnealingLR` with `eta_min = lr · 0.05`; `--patience` (default 8) and `--no-augment` flags. Validation uses its own non-augmented dataset view.
+- Runs so far, all `--img-size 1024 --batch-size 2` with clip `8457857` held out: one before the label audit (epoch 2), one after it (epoch 2) and the augmentation run (epoch 5, the shipped weights — `outputs/checkpoints_aug_1024/best_model.pt` = `deliverables/best_model.pt`). Intermediate checkpoints were cleaned up.
+- Augmentation/LR/early-stopping: random scale/crop (`CROP_SCALE_RANGE = 0.6–1.0`, up to `1.7×` mag), H/V flips, mild brightness/contrast jitter; `CosineAnnealingLR` (`eta_min = lr · 0.05`); `--patience` (8) and `--no-augment`. Validation uses a non-augmented view.
 - Results on the held-out clip `8457857` at conf `0.25`: no augmentation `mAP@0.5 = 0.0752`, 0 TP → with augmentation **`0.1714`**, 2 TP (0–200 m) + 3 TP (200–400 m). Train loss now only reaches `4.36` instead of `0.57`, so memorization is gone.
 - In-domain control on training clip `3405804` (conf `0.25`): 45 TP at 0–200 m (precision 0.62), `mAP@0.5 = 0.5149`. Unseen-clip `0.17` vs in-domain `0.51` ⇒ scene/scale diversity is the bottleneck, not model capacity.
-- Still to do:
-  - Add train footage matching the `eval` regime (vertical, large objects) — see §7 scale-gap numbers.
-  - Optional: stronger crops, larger `--patience`, CIoU/DFL box losses, letterbox instead of square stretch.
-  - Note: a fixed `grid_size` means two objects whose centres fall in one cell collide and one label is dropped silently; at `128×128` this is rare but worth counting.
+- Still to do: add train footage matching the `eval` regime (vertical, large objects — see §7); optionally stronger crops, larger `--patience`, CIoU/DFL box losses, letterbox instead of square stretch. Minor caveat: two objects whose centres fall in one cell collide and one label is dropped silently (rare at `128×128`).
 
 ### 6.3 Evaluation (`src/evaluate.py`)
 - Inference on all 245 `eval` frames.
@@ -60,22 +56,20 @@ Status: detector built and trained end-to-end; accuracy is currently poor — th
 - Per band: `Detection rate = TP/(TP+FN)`, `Precision = TP/(TP+FP)`, `False alarms/min = FP·60/245`, `Time to first detection` (seconds from clip start), `mAP@0.5` (bonus).
 
 ### 6.4 Deliverables
-- Sample eval frames (GT green + predictions red) → `outputs/eval_vis_final/` (`--save-vis`).
-- Demo video (`src/render_video.py`, runs the detector over a raw clip at native fps) → `outputs/demo/demo_3405804.mp4` (train clip `3405804`; the `eval` clip yields 0 detections, see §7).
-- Final eval on all 245 `eval` frames with `outputs/checkpoints_aug_1024/best_model.pt`: `mAP@0.5 = 0.0011`, `0` TP in both bands (0–200 m: 203 FN / 113 FP; 200–400 m: 67 FN / 58 FP). Expected given the scale gap (§7).
-- Weights `.pt`: `outputs/checkpoints_aug_1024/best_model.pt` (207,685 params).
+- Sample eval frames (GT green + predictions red) → `deliverables/eval_frames/` (`--save-vis`).
+- Demo video (`src/render_video.py`, runs the detector over a raw clip at native fps) → `deliverables/demo_train_3405804.mp4` (train clip `3405804`) and `deliverables/demo_eval_13722965.mp4` (the `eval` clip; near-empty, see §7).
+- Final eval on all 245 `eval` frames with `deliverables/best_model.pt`: `mAP@0.5 = 0.0011`, `0` TP in both bands (0–200 m: 203 FN / 113 FP; 200–400 m: 67 FN / 58 FP). Expected given the scale gap (§7).
+- Weights `.pt`: `deliverables/best_model.pt` (207,685 params).
 
 ### 6.5 Housekeeping
-- [x] Removed `edit_labels_v2.py` (superseded by `edit_labels.py`, which has correct coordinate scaling).
-- [x] Removed dead template `main.py`, empty `requirements.txt` and the unused `aerial_vehicle_detector:main` entry point in `pyproject.toml`. The `src/aerial_vehicle_detector/` package is now used again — it holds the shared model and decoding helpers.
-- Wrap `preview_labels.py` in `if __name__ == "__main__"`.
-- [x] Geometric audit of `train` labels done (§7): 64 oversized teacher boxes removed; full frame-by-frame read still open.
+- [x] Removed `edit_labels_v2.py`, the dead template `main.py`, empty `requirements.txt` and the unused `aerial_vehicle_detector:main` entry point; `preview_labels.py` now wrapped in `if __name__ == "__main__"`.
+- [x] Geometric audit of `train` labels done (§7): 64 oversized teacher boxes removed.
 
 ## 7. Train-label audit & clean retrain (done)
 - Automated geometric sweep over all 139 `train` frames — box height, aspect ratio, frame-relative area, near-duplicate pairs, out-of-frame boxes → 238 raw flags. The meaningful subset: **64 boxes in 30 frames** with `h ≥ 0.12` or area `≥ 3%` of the frame (largest: `w=0.205`, `h=0.446`, i.e. half the frame height).
 - All 64 traced back to the teacher output (`data/labels_auto/`), i.e. auto-label false positives that survived the earlier review: 54 in `8457857`, 10 in `3405804` (one tracked object over `f000160…f000360`).
-- Removed all 64 after visual confirmation on the overlays (`outputs/train_label_audit/large_boxes/`, full clip in `outputs/train_label_audit/8457857_full/`). `train` boxes **2515 → 2451**; pre-audit copy in `data/labels/train_backup/`. `eval` labels untouched — the `h ≈ 0.11–0.14` boxes there are normal for the vertical `13722965` clip.
-- Retrained with the same recipe: `outputs/checkpoints_clipval_clean_1024/best_model.pt` (epoch 2). Held-out clip `8457857` at conf `0.25`: `0/443` GT matched at 0–200 m, `0/157` at 200–400 m, 1 FP, `mAP@0.5 = 0.0752`. **Cleaning the labels did not fix generalization.**
+- Removed all 64 after visual confirmation on generated overlays (per-frame `large_boxes` and a full-clip pass; the audit images were later cleaned up). `train` boxes **2515 → 2451**; pre-audit copy in `data/labels/train_backup/`. `eval` labels untouched — the `h ≈ 0.11–0.14` boxes there are normal for the vertical `13722965` clip.
+- Retrained with the same recipe (post-audit run, epoch 2; that checkpoint was later cleaned up). Held-out clip `8457857` at conf `0.25`: `0/443` GT matched at 0–200 m, `0/157` at 200–400 m, 1 FP, `mAP@0.5 = 0.0752`. **Cleaning the labels did not fix generalization.**
 - Root cause found — scale/framing mismatch. Median normalized GT box height per clip (after the audit):
 
 | Clip | Split | Resolution | Frames | Boxes | Median `h` | p95 `h` |

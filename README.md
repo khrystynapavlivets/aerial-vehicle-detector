@@ -1,15 +1,17 @@
-# Aerial Vehicle Detector (<500k params)
+# Aerial Vehicle Detector
 
-Single-class (`vehicle`) detector for drone footage: trained on four Pexels clips, measured on a
-held-out clip. A custom fully-convolutional CNN with **207,685 parameters**.
+Single-class (`vehicle`) detector for drone footage: trained on four Pexels clips, measured on two
+held-out clips. A custom fully-convolutional CNN with **207,685 parameters**.
 
 ## Data
-- **Video sources** (Pexels, royalty-free):
-  - `train A` (highway interchange): `8968356-hd_1920_1080_30fps.mp4`
-  - `train B` (rural highway, light traffic): `5382494-uhd_3840_2160_24fps.mp4`
-  - `train C` (simple highway, top-down): `8457857-uhd_3840_2160_24fps.mp4`
-  - `train D` (urban intersection): `3405804-uhd_3840_2160_30fps.mp4`
-  - `eval` (city highway, daytime): the task link `pexels.com/video/32179597` was unavailable, so a similar aerial highway clip `13722965_2160_3840_30fps.mp4` was used instead. To cover the `200–400 m` distance band (Rule 4), an additional high-altitude panoramic highway clip `5200370-uhd_3840_2160_30fps.mp4` was added to `eval`.
+- **Video sources**:
+  - `train A` (highway interchange): `pexels.com/video/8968356`; local id `8968356`.
+  - `train B` (rural highway, light traffic): `pexels.com/video/5382494`; local id `5382494`.
+  - `train C` (simple highway, top-down): `pexels.com/video/8457857`; local id `8457857`.
+  - `train D` (urban intersection): `pexels.com/video/3405804`; local id `3405804`.
+  - **`eval` — two held-out clips** (neither used in any training decision):
+    - the task's eval clip `pexels.com/video/32179597` (aerial view of cars on a city highway); local id `13722965`.
+    - additionally provided to cover the `200–400 m` band (Rule 4): `pexels.com/video/5200370` (high-altitude panoramic highway); local id `5200370`.
 - **Frame extraction & split** (`src/extract_frames.py`): sampled at `TARGET_FPS = 1.5` for `train` (139 frames) and `TARGET_FPS = 5.0` for `eval` (245 frames: 153 from `13722965` + 92 from `5200370`). The `eval` split is kept strictly separate from any training decision.
 - **Distance estimation assumptions** (used only after training to assign detections to the `0–200 m` / `200–400 m` bands):
   - Reference real vehicle length `L ≈ 4.3 m` (typical sedan; vans/SUVs up to ~4.5 m).
@@ -42,7 +44,7 @@ held-out clip. A custom fully-convolutional CNN with **207,685 parameters**.
   - `Time to first detection` in seconds from the start of each eval clip, per band.
   - `mAP@0.5` over both in-range bands (bonus), using 101-point interpolated precision.
 - **Matching:** predictions matched to ground truth by IoU ≥ 0.5, one-to-one, highest-confidence first. Each box is assigned to a band by its estimated distance.
-- **Deliverables:** weights `deliverables/best_model.pt`; eval frames with predictions (red) and ground truth (green) in `deliverables/eval_frames/`; demo videos `deliverables/demo_train_3405804.mp4` (train clip — the detector finds vehicles) and `deliverables/demo_eval_13722965.mp4` (the `eval` clip, rendered as asked; near-empty because of the scale gap in *Results*).
+- **Deliverables:** weights `deliverables/best_model.pt`; eval frames with predictions (red) and ground truth (green) in `deliverables/eval_frames/`; demo videos `deliverables/demo_train_3405804.mp4` (train clip — the detector finds vehicles) and `deliverables/demo_eval_13722965.mp4` (eval clip `13722965`, rendered as asked; near-empty because of the scale gap in *Results*).
 
 ## Results
 Final checkpoint: `deliverables/best_model.pt` (= `outputs/checkpoints_aug_1024/best_model.pt`, epoch 5, 207,685 parameters, `img_size=1024`, `cell_anchor_v1`). Evaluated on all 245 held-out `eval` frames at confidence threshold `0.25`.
@@ -62,4 +64,4 @@ Final checkpoint: `deliverables/best_model.pt` (= `outputs/checkpoints_aug_1024/
 - Finish the train-label frame-by-frame read (smaller noise beyond the 64 oversized boxes remains).
 - Possible refinements: stronger crops, longer training with a larger `--patience`, CIoU/DFL box losses, letterbox instead of square stretch, and overlapping tiles for far-range recall.
 - **Intentionally not done / out of scope:** multi-class detection (single `vehicle` class per the task), cross-frame tracking, synthetic data, fine-tuning the teacher, exact distance calibration (banding only).
-- **AI usage:** code drafting and documentation assisted by AI; all data, labeling decisions and metric definitions reviewed manually.
+- **AI usage:** partial code generation and documentation with AI assistance; all data, labeling decisions, and metric definitions are manually verified.

@@ -21,8 +21,6 @@ from aerial_vehicle_detector.model import (
     count_parameters,
 )
 
-# Crop side as a fraction of the frame; a side below 1.0 magnifies the objects
-# that survive the crop, which is what the far/small end of the data needs.
 CROP_SCALE_RANGE = (0.6, 1.0)
 
 
