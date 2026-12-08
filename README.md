@@ -3,15 +3,36 @@
 Single-class (`vehicle`) detector for drone footage: trained on four Pexels clips, measured on two
 held-out clips. A custom fully-convolutional CNN with **207,685 parameters**.
 
+## Reproduce
+Needs [`uv`](https://docs.astral.sh/uv/) only — it installs Python 3.14 and every dependency.
+```bash
+git clone https://github.com/khrystynapavlivets/aerial-vehicle-detector.git
+cd aerial-vehicle-detector
+uv sync
+```
+**In the repo:** code, all label sets (`data/labels/`) and the deliverables (`deliverables/best_model.pt`, demo videos, prediction/GT frames) — **no download is needed to view the results**. **Not in the repo (large, git-ignored):** the raw `*.mp4` clips and the extracted `data/frames/`; the clips are royalty-free Pexels videos, so download them yourself from the links in **Data** below.
+
+- **Inspect with no downloads:** `deliverables/` is ready to view. Parameter count:
+  `uv run python -c "from aerial_vehicle_detector.model import build_model, count_parameters; print(count_parameters(build_model()))"` → `(207685, 207685)`.
+- **Reproduce the eval metrics:** download the two `eval` clips from the **Data** links and save them in `data/raw_videos/` renamed to the exact filenames (last bullet), then:
+  ```bash
+  mkdir -p data/raw_videos
+  uv run python src/extract_frames.py
+  uv run python src/evaluate.py --checkpoint deliverables/best_model.pt --save-vis --out-dir outputs/eval_vis
+  ```
+- **Retrain from scratch:** download the four `train` clips from the same **Data** links, rename them likewise into `data/raw_videos/` (`mkdir -p data/raw_videos`), then `uv run python src/extract_frames.py` and `uv run python src/train.py --img-size 1024 --base-ch 64` (labels are already in `data/labels/train/`).
+- **Render a demo:** `uv run python src/render_video.py --checkpoint deliverables/best_model.pt --video data/raw_videos/3405804-uhd_3840_2160_30fps.mp4 --output outputs/demo/demo.mp4`.
+- **Exact filenames** to use when saving the downloads in `data/raw_videos/` (any exported resolution is fine — the scripts match on filenames): `8968356-hd_1920_1080_30fps.mp4`, `5382494-uhd_3840_2160_24fps.mp4`, `3405804-uhd_3840_2160_30fps.mp4`, `8457857-uhd_3840_2160_24fps.mp4`, `13722965_2160_3840_30fps.mp4`, `5200370-uhd_3840_2160_30fps.mp4`.
+
 ## Data
 - **Video sources**:
-  - `train A` (highway interchange): `pexels.com/video/8968356`; local id `8968356`.
-  - `train B` (rural highway, light traffic): `pexels.com/video/5382494`; local id `5382494`.
-  - `train C` (simple highway, top-down): `pexels.com/video/8457857`; local id `8457857`.
-  - `train D` (urban intersection): `pexels.com/video/3405804`; local id `3405804`.
+  - `train A` (highway interchange): [pexels.com/video/8968356](https://www.pexels.com/video/8968356); local id `8968356`.
+  - `train B` (rural highway, light traffic): [pexels.com/video/5382494](https://www.pexels.com/video/5382494); local id `5382494`.
+  - `train C` (simple highway, top-down): [pexels.com/video/8457857](https://www.pexels.com/video/8457857); local id `8457857`.
+  - `train D` (urban intersection): [pexels.com/video/3405804](https://www.pexels.com/video/3405804); local id `3405804`.
   - **`eval` — two held-out clips** (neither used in any training decision):
-    - the task's eval clip `pexels.com/video/32179597` (aerial view of cars on a city highway); local id `13722965`.
-    - additionally provided to cover the `200–400 m` band (Rule 4): `pexels.com/video/5200370` (high-altitude panoramic highway); local id `5200370`.
+    - the task's eval clip [pexels.com/video/32179597](https://www.pexels.com/video/32179597) (aerial view of cars on a city highway); local id `13722965`.
+    - additionally provided to cover the `200–400 m` band (Rule 4): [pexels.com/video/5200370](https://www.pexels.com/video/5200370) (high-altitude panoramic highway); local id `5200370`.
 - **Frame extraction & split** (`src/extract_frames.py`): sampled at `TARGET_FPS = 1.5` for `train` (139 frames) and `TARGET_FPS = 5.0` for `eval` (245 frames: 153 from `13722965` + 92 from `5200370`). The `eval` split is kept strictly separate from any training decision.
 - **Distance estimation assumptions** (used only after training to assign detections to the `0–200 m` / `200–400 m` bands):
   - Reference real vehicle length `L ≈ 4.3 m` (typical sedan; vans/SUVs up to ~4.5 m).
