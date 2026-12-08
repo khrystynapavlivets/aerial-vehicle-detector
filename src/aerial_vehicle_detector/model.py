@@ -17,6 +17,9 @@ from torch import nn
 
 # stem (stride 2) -> stage1 (stride 2) -> stage2 (stride 2) -> stage3 (stride 1)
 OUTPUT_STRIDE = 8
+LEGACY_BOX_ENCODING = "legacy_global_v1"
+BOX_ENCODING = "cell_anchor_v1"
+DEFAULT_ANCHOR_SIZE = (0.04, 0.04)
 
 
 class DSConv(nn.Module):
@@ -77,6 +80,10 @@ class AerialGridDetector(nn.Module):
             DSConv(c3, c3, stride=1),
         )
         self.head = nn.Conv2d(c3, 5, kernel_size=1)
+        # Start with a low objectness prior (p ~ 0.01, as in YOLO) so the
+        # objectness channel is not swamped by the vast number of negatives.
+        nn.init.constant_(self.head.bias, 0.0)
+        self.head.bias.data[0] = -4.6
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x = self.stem(x)
@@ -138,6 +145,8 @@ def decode_predictions(
     conf_thres: float = 0.25,
     iou_thres: float = 0.45,
     max_det: int = 300,
+    box_encoding: str = LEGACY_BOX_ENCODING,
+    anchor_size: tuple[float, float] | None = None,
 ) -> list[torch.Tensor]:
     """Decode raw output into per-image boxes.
 
@@ -149,8 +158,26 @@ def decode_predictions(
         raise ValueError(f"expected (B, 5, H, W), got {tuple(pred.shape)}")
 
     obj = torch.sigmoid(pred[:, 0])
-    box = torch.sigmoid(pred[:, 1:5])
-    cx, cy, bw, bh = box[:, 0], box[:, 1], box[:, 2], box[:, 3]
+    if box_encoding == LEGACY_BOX_ENCODING:
+        box = torch.sigmoid(pred[:, 1:5])
+        cx, cy, bw, bh = box[:, 0], box[:, 1], box[:, 2], box[:, 3]
+    elif box_encoding == BOX_ENCODING:
+        if anchor_size is None or len(anchor_size) != 2:
+            raise ValueError("cell_anchor_v1 decoding requires a width/height anchor")
+        grid_h, grid_w = pred.shape[2:]
+        grid_y, grid_x = torch.meshgrid(
+            torch.arange(grid_h, device=pred.device, dtype=pred.dtype),
+            torch.arange(grid_w, device=pred.device, dtype=pred.dtype),
+            indexing="ij",
+        )
+        cx = (grid_x.unsqueeze(0) + torch.sigmoid(pred[:, 1])) / grid_w
+        cy = (grid_y.unsqueeze(0) + torch.sigmoid(pred[:, 2])) / grid_h
+        anchor_w, anchor_h = anchor_size
+        bw = torch.exp(pred[:, 3].clamp(-5.0, 5.0)) * anchor_w
+        bh = torch.exp(pred[:, 4].clamp(-5.0, 5.0)) * anchor_h
+    else:
+        raise ValueError(f"unsupported box encoding: {box_encoding}")
+
     x1 = (cx - bw / 2).clamp(0.0, 1.0)
     y1 = (cy - bh / 2).clamp(0.0, 1.0)
     x2 = (cx + bw / 2).clamp(0.0, 1.0)

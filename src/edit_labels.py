@@ -125,7 +125,7 @@ def main() -> None:
         ]
 
     if not images:
-        print(f"Немає кадрів для перегляду у '{split}'.")
+        print(f"No frames to review in '{split}'.")
         return
 
     idx = 0
@@ -243,7 +243,7 @@ def main() -> None:
             if key == ord("s"):
                 save_boxes(lbl_path, boxes, w, h)
                 modified = False
-                print(f"Збережено {lbl_path} ({len(boxes)} боксів)")
+                print(f"Saved {lbl_path} ({len(boxes)} boxes)")
             elif key in (ord("n"), ord("d")):
                 if modified:
                     save_boxes(lbl_path, boxes, w, h)
