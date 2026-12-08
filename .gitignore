@@ -9,13 +9,15 @@ venv/
 data/*
 !data/labels/
 !data/labels_auto/
-!data/labels_v1/
 outputs/
 runs/
 
 # Model weights
 *.pt
 *.onnx
+
+# Submission deliverables (weights, eval frames, demo videos)
+!deliverables/**/*.pt
 
 # Tooling caches and IDE files
 .ruff_cache/

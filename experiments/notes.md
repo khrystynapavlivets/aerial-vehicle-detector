@@ -21,7 +21,7 @@
 - **Counts:**
   - `train`: 139 frames, ~2.4k boxes, ~1 empty frame.
   - `eval` (raw teacher output): 245 frames, 71–87 boxes, 186–194 empty frames.
-- Backups: `data/labels_auto/` (raw teacher), `data/labels_v1/` (snapshot before corrections).
+- Backups: `data/labels_auto/` (raw teacher). (`data/labels_v1/`, a pre-correction snapshot, was removed as a duplicate.)
 
 ## 4. Manual label audit (done for eval)
 - Tooling: `src/edit_labels.py` (scales window→image coords for 4K zoomed display; split is a positional arg and `--empty` an optional flag, so order no longer matters; LMB draws a new box or drags an existing one to move it, RMB removes the selected box — or the last one if nothing is selected — `s` save, `n/d` next, `p/a` prev, `q` quit). `src/preview_labels.py` draws boxes and saves previews to `outputs/preview/`.
@@ -53,7 +53,7 @@ Status: detector built and trained end-to-end; accuracy is currently poor — th
   - Optional: stronger crops, larger `--patience`, CIoU/DFL box losses, letterbox instead of square stretch.
   - Note: a fixed `grid_size` means two objects whose centres fall in one cell collide and one label is dropped silently; at `128×128` this is rare but worth counting.
 
-### 6.3 Evaluation (`src/evaluate.py` + `configs/eval_metrics.yaml`)
+### 6.3 Evaluation (`src/evaluate.py`)
 - Inference on all 245 `eval` frames.
 - Match preds↔GT by IoU ≥ 0.5, one-to-one, highest-conf first → TP, FP, FN.
 - Assign each box to `0–200 m` / `200–400 m` via the distance estimate.
@@ -76,7 +76,18 @@ Status: detector built and trained end-to-end; accuracy is currently poor — th
 - All 64 traced back to the teacher output (`data/labels_auto/`), i.e. auto-label false positives that survived the earlier review: 54 in `8457857`, 10 in `3405804` (one tracked object over `f000160…f000360`).
 - Removed all 64 after visual confirmation on the overlays (`outputs/train_label_audit/large_boxes/`, full clip in `outputs/train_label_audit/8457857_full/`). `train` boxes **2515 → 2451**; pre-audit copy in `data/labels/train_backup/`. `eval` labels untouched — the `h ≈ 0.11–0.14` boxes there are normal for the vertical `13722965` clip.
 - Retrained with the same recipe: `outputs/checkpoints_clipval_clean_1024/best_model.pt` (epoch 2). Held-out clip `8457857` at conf `0.25`: `0/443` GT matched at 0–200 m, `0/157` at 200–400 m, 1 FP, `mAP@0.5 = 0.0752`. **Cleaning the labels did not fix generalization.**
-- Root cause found — scale/framing mismatch. Median normalized GT box height: train `8968356` `0.008`, `5382494` `0.015`, `3405804` `0.029`, `8457857` `0.028` (all horizontal 16:9) vs eval `13722965` **`0.110`** (vertical `2160×3840`) and eval `5200370` `0.017`.
+- Root cause found — scale/framing mismatch. Median normalized GT box height per clip (after the audit):
+
+| Clip | Split | Resolution | Frames | Boxes | Median `h` | p95 `h` |
+|---|---|---:|---:|---:|---:|---:|
+| `3405804` | train | 3840×2160 | 37 | 1303 | 0.029 | 0.066 |
+| `5382494` | train | 3840×2160 | 47 | 253 | 0.015 | 0.037 |
+| `8457857` | train | 3840×2160 | 26 | 604 | 0.028 | 0.094 |
+| `8968356` | train | 1920×1080 | 29 | 291 | 0.008 | 0.012 |
+| `13722965` | **eval** | 2160×3840 | 153 | 145 | **0.110** | 0.141 |
+| `5200370` | **eval** | 3840×2160 | 92 | 133 | 0.017 | 0.041 |
+
+The typical object in eval `13722965` is ~3.5× larger than in the largest train clip and ~15× larger than in `8968356`, and it is vertical (`2160×3840`) while all four train clips are horizontal.
 
 ## 8. Rule compliance checklist
 - [x] Rule 1 — eval kept out of labeling/training decisions (used only for final measurement).

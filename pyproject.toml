@@ -1,7 +1,7 @@
 [project]
 name = "aerial-vehicle-detector"
 version = "0.1.0"
-description = "Add your description here"
+description = "Lightweight single-class vehicle detector for aerial/drone footage (<500k parameters)"
 readme = "README.md"
 authors = [
     { name = "Khrystyna Pavlivets", email = "khristina.pavlivets@gmail.com" }
