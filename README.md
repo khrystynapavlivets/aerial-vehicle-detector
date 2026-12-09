@@ -118,8 +118,6 @@ Defaults: confidence `0.25`, NMS IoU `0.45`, match IoU `0.5`.
 - Per-clip table and experiment history: `experiments/notes.md`.
 
 ## What next
-- **Highest value:** add train footage matching the eval framing/scale (vertical, large objects) — diversity is the bottleneck, not capacity.
-- Finish the train-label frame-by-frame read.
-- Refinements: stronger crops, longer training (larger `--patience`), CIoU/DFL losses, letterbox, tiling for far range.
-- **Not done on purpose:** multi-class detection, cross-frame tracking, synthetic data, teacher fine-tuning, exact distance calibration.
-- **AI usage:** partial code and docs assisted by AI; data, labeling decisions and metric definitions manually verified.
+- **Deliberately not pursued:** multi-class detection (a single `vehicle` class is required by the task), cross-frame tracking, synthetic data, fine-tuning the labeling teacher, and exact distance calibration (banding only).
+- **Known limitation:** the train-label audit covered geometry only (box size, aspect ratio, duplicates, frame bounds); a full frame-by-frame read for smaller noise was not performed.
+- **AI usage:** partial code and documentation were produced with AI assistance; all data, labeling decisions and metric definitions were manually verified.
